@@ -324,7 +324,7 @@ export const generateInvoice = createServerFn({ method: "POST" })
       source: "tanstack-start-guidelines.md §5",
       highlightedLines: [11, 12],
       pitfall:
-        "Un test Vitest ne voit une régression de mémoisation que si sa config hérite de vite.config.ts, plugin de Start et compilateur compris (Start 1.170, Vitest 5.1.1). Sans cet héritage, seul un test sur un vrai build la voit.",
+        "Un test Vitest ne voit une régression de mémoisation que si sa config hérite de vite.config.ts, plugin de Start et compilateur compris (Start ≥ 1.170, Vitest ≥ 5.1.1). Sans cet héritage, seul un test sur un vrai build la voit.",
       code: `import { expect, test } from "@playwright/test";
 
 test("créer une tâche, la cocher, la retrouver filtrée", async ({ page }) => {
