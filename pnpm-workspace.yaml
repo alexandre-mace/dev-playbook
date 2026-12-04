@@ -1,3 +1,7 @@
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver
+overrides:
+  # GHSA-ghv9-86vm-4v8m (injection de commande sous Windows), via shadcn ;
+  # 7.1.2 plutôt que 7.1.0, qui cassait le dossier courant des fichiers batch.
+  cross-spawn@7: ^7.1.2
