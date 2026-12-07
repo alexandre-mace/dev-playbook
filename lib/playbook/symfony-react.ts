@@ -168,7 +168,7 @@ await postSearchAlert({ body: values });`,
       rank: "4",
       title: "Le montage dans la page Twig",
       intent:
-        "Twig rend la page, React ne prend que l'îlot interactif. Les données initiales descendent en props, sérialisées avec les mêmes groupes que l'API.",
+        "Twig rend la page, React ne prend que l'îlot interactif. Les données initiales descendent en props, normalisées en tableau avec les mêmes groupes que l'API.",
       file: "templates/search_alert/index.html.twig",
       language: "twig",
       source: "symfony-guidelines.md, Playbook 4, reactony.md §6",
@@ -179,7 +179,7 @@ await postSearchAlert({ body: values });`,
 
 {% block body %}
     <div {{ react_component('SearchAlertForm', {
-        farm: farm|serialize('json', { groups: ['farm:read'] }),
+        farm: farm|normalize('json', { groups: ['farm:read'] }),
     }) }}></div>
 {% endblock %}
 
@@ -558,7 +558,7 @@ if (errors) {
         "Un formulaire ne se discute pas : simple ou non, en Symfony Form ou en HTML écrit à la main, il devient un îlot React. Deux exceptions seulement, l'authentification et les formulaires qu'un bundle construit lui-même, le CRUD d'EasyAdmin par exemple. La tolérance Stimulus ne vaut que pour un comportement DOM sans état, sous une trentaine de lignes, un copier-dans-le-presse-papier par exemple. Et réactiver Turbo Drive sans décision explicite remonte les îlots React et leur fait perdre leur état : le site est délibérément en data-turbo=\"false\".",
       code: `{# Le montage, et rien d'autre. #}
 <div {{ react_component('SearchAlertForm', {
-    farm: farm|serialize('json', { groups: ['farm:read'] }),
+    farm: farm|normalize('json', { groups: ['farm:read'] }),
 }) }}></div>`,
     },
     {
