@@ -174,7 +174,7 @@ await postSearchAlert({ body: values });`,
       source: "symfony-guidelines.md, Playbook 4, reactony.md §6",
       highlightedLines: [4, 5, 6],
       pitfall:
-        "Chaque îlot est enveloppé une fois dans un AppProviders (QueryClientProvider et Toaster) : sans lui, le premier useMutation plante au rendu, et le toast ne s'affiche nulle part.",
+        "Le pont de montage pose le QueryClientProvider une fois pour tous les îlots, par IslandProviders : un îlot qui posait le sien à la main finissait par l'oublier, et le premier useMutation plantait au rendu, page blanche.",
       code: `{% extends 'base.html.twig' %}
 
 {% block body %}
@@ -183,10 +183,9 @@ await postSearchAlert({ body: values });`,
     }) }}></div>
 {% endblock %}
 
-{# assets/react/controllers/SearchAlertForm.tsx :
-   export default function (props) {
-     return <AppProviders><SearchAlertForm {...props} /></AppProviders>;
-   } #}`,
+{# assets/lib/reactIslands.ts, le pont de montage :
+   root.render(<IslandProviders><Island {...props} /></IslandProviders>);
+   l'îlot exporte son composant, sans provider #}`,
     },
     {
       id: "formulaire",
