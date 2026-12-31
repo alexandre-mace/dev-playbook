@@ -15,7 +15,7 @@ const featureFullstack = {
       file: "src/Entity/SearchAlert.php",
       language: "php",
       source: "symfony-guidelines.md, Playbook 1, reactony.md §2",
-      highlightedLines: [7, 8, 9],
+      highlightedLines: [10, 11, 12],
       pitfall:
         "Charge utile 1:1 avec l'entité : l'entité directement. Sous-ensemble d'une grosse entité : un DTO allowlist plus ObjectMapper, pour la sécurité. Rien qui corresponde à une entité : un DTO simple.",
       code: `<?php
@@ -72,8 +72,12 @@ php bin/console doctrine:schema:validate --skip-sync`,
 #[Route('/api/search-alerts', methods: ['POST'], format: 'json')]
 #[Serialize(code: 201, context: ['groups' => ['search_alert:read']])]
 public function create(
-    #[MapRequestPayload] SearchAlert $searchAlert,
+    #[MapRequestPayload(serializationContext: ['groups' => ['search_alert:create']])]
+    SearchAlert $searchAlert,
 ): SearchAlert {
+    // Le propriétaire vient de la session, jamais du payload.
+    $searchAlert->setUser($this->getUser());
+
     // CRUD simple : l'EntityManager directement dans le contrôleur.
     $this->entityManager->persist($searchAlert);
     $this->entityManager->flush();
@@ -89,10 +93,10 @@ public function create(
         "Dès qu'il y a une décision (un seuil, une éligibilité, un calcul), elle sort du contrôleur. Domain décide sans rien connaître d'extérieur, Service exécute, le contrôleur relie les deux.",
       file: "src/Domain/SearchAlert/SearchAlertRules.php",
       language: "php",
-      source: "symfony-guidelines.md, Principes, §2, §15",
-      highlightedLines: [7, 8, 16],
+      source: "symfony-guidelines.md §2, §15, reactony.md §3",
+      highlightedLines: [7, 9, 16],
       pitfall:
-        "Un Domain qui injecte l'EntityManager ou un client HTTP n'est plus un Domain : il ne se teste plus sans mocks. La règle reçoit des valeurs, elle rend une décision.",
+        "Un Domain qui injecte l'EntityManager ou un client HTTP n'est plus un Domain : il ne se teste plus sans mocks. Et un refus écrit pour l'utilisateur a sa propre classe d'exception : hors debug, Symfony remplace le message par le texte du statut (« Conflict »), sauf si un normalizer le recopie dans detail.",
       code: `<?php
 
 final class SearchAlertRules
@@ -109,7 +113,9 @@ final class SearchAlertRules
 $count = $this->searchAlertRepository->countFor($this->getUser());
 
 if (!$this->rules->canCreate($count)) {
-    throw new UnprocessableEntityHttpException("Nombre maximal d'alertes atteint.");
+    // Classe du projet, dont un normalizer recopie le message dans detail.
+    // 409 et non 422 : le front lit un 422 comme des erreurs de champs.
+    throw new UserFacingException(409, "Nombre maximal d'alertes atteint.");
 }`,
     },
     {
@@ -118,18 +124,20 @@ if (!$this->rules->canCreate($count)) {
       title: "La génération de types",
       intent:
         "Une commande, et le contrat PHP devient des types TS, du Zod, un SDK et les queryOptions. Rien n'est écrit à la main de ce côté.",
-      file: "Makefile",
-      language: "makefile",
-      source: "symfony-guidelines.md, Playbook 3, reactony.md §5",
-      highlightedLines: [5],
+      file: "package.json, script « types »",
+      language: "bash",
+      source: "symfony-guidelines.md, Playbook 3, §14, reactony.md §5",
+      highlightedLines: [2, 3, 7],
       pitfall:
-        "openapi.yaml et assets/lib/api/ sont commités : la porte de dérive compare le généré au commité, et git diff --exit-code ne verrait rien s'ils étaient ignorés.",
-      code: `types:
-	php -d memory_limit=512M bin/console nelmio:apidoc:dump --format=yaml > openapi.yaml
-	pnpm openapi-ts
+        "Le dump passe par un fichier temporaire. Redirigé droit dans openapi.yaml, il le vide avant que le noyau démarre, et un noyau qui ne démarre pas laisse un contrat vide dans le dépôt. Plus de Makefile : bin/ enchaîne les outils, package.json porte les tâches du front et les types.",
+      code: `# pnpm types enchaîne ces trois commandes :
+php -d memory_limit=512M bin/console nelmio:apidoc:dump --format=yaml > openapi.yaml.tmp
+mv openapi.yaml.tmp openapi.yaml
+openapi-ts
 
-# En CI, la porte de dérive :
-#   make types && git diff --exit-code openapi.yaml assets/lib/api/`,
+# En CI, la porte de dérive appelle le script, elle ne recopie pas ses commandes :
+pnpm types
+git diff --exit-code openapi.yaml assets/lib/api/`,
     },
     {
       id: "genere",
@@ -143,7 +151,7 @@ if (!$this->rules->canCreate($count)) {
       highlightedLines: [9, 10, 13, 16, 19],
       pitfall:
         "Le dossier est commité, comme openapi.yaml. La porte de dérive compare le généré au commité : git diff --exit-code ne verrait rien s'il était ignoré.",
-      code: `// Écrit par \`make types\`, commité, jamais édité à la main :
+      code: `// Écrit par \`pnpm types\`, commité, jamais édité à la main :
 //
 //   assets/lib/api/
 //     types.gen.ts   les types du contrat, un par schéma OpenAPI
@@ -172,15 +180,19 @@ await postSearchAlert({ body: values });`,
       file: "templates/search_alert/index.html.twig",
       language: "twig",
       source: "symfony-guidelines.md, Playbook 4, reactony.md §6",
-      highlightedLines: [4, 5, 6],
+      highlightedLines: [6, 7, 9],
       pitfall:
-        "Le pont de montage pose le QueryClientProvider une fois pour tous les îlots, par IslandProviders : un îlot qui posait le sien à la main finissait par l'oublier, et le premier useMutation plantait au rendu, page blanche.",
+        "L'îlot se monte après le premier affichage : sans squelette dans son conteneur, il passe de 0 px à sa hauteur et la page saute. La hauteur va sur le squelette, que createRoot efface au montage, pas sur le conteneur. Et l'îlot n'écrit pas de QueryClientProvider, le pont le pose pour tous : un îlot qui oubliait le sien donnait une page blanche.",
       code: `{% extends 'base.html.twig' %}
 
 {% block body %}
-    <div {{ react_component('SearchAlertForm', {
+    {# Une URL interne descend en prop : renommer la route casse au rendu, pas au clic. #}
+    <div {{ react_component('search_alert/SearchAlertForm', {
         farm: farm|normalize('json', { groups: ['farm:read'] }),
-    }) }}></div>
+        listUrl: path('app_search_alert_index'),
+    }) }}>
+        <div class="h-96 animate-pulse rounded-md bg-muted"></div>
+    </div>
 {% endblock %}
 
 {# assets/lib/reactIslands.ts, le pont de montage :
@@ -192,26 +204,20 @@ await postSearchAlert({ body: values });`,
       rank: "5",
       title: "Le composant React",
       intent:
-        "Un seul patron de formulaire : Controller de RHF, la famille Field de shadcn, le Zod généré, useMutation. Le 422 revient champ par champ.",
-      file: "assets/components/search-alert-form.tsx",
+        "Un seul patron de formulaire : Controller de RHF, la famille Field de shadcn, le Zod généré, useMutation. Le 422 revient champ par champ, et le focus va au premier champ fautif.",
+      file: "assets/react/controllers/search_alert/SearchAlertForm.tsx",
       language: "tsx",
       source: "reactony.md §4, §3",
-      highlightedLines: [9, 15, 16, 17],
+      highlightedLines: [16, 18, 23, 39, 40],
       pitfall:
-        "Les deux clés : data-invalid sur <Field>, qui bascule le bloc entier en état d'erreur, et aria-invalid sur le contrôle. Le vieux <Form>/<FormField>/<FormMessage> est toléré dans l'existant, pas pour du neuf.",
-      code: `import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
-import { Controller, useForm } from "react-hook-form";
+        "ref, aria-invalid et aria-describedby vont sur le SelectTrigger, pas sur Select : sans ref, RHF ne peut pas y mener l'utilisateur. Le vieux <Form>/<FormField>/<FormMessage> n'est toléré que dans l'existant.",
+      code: `const FIELD_ORDER = ["channels", "email"] as const; // l'ordre de l'écran
 
-import { postSearchAlert } from "@/lib/api";
-import { zSearchAlert } from "@/lib/api/zod.gen"; // généré
-import { handleSdkError } from "@/lib/parseViolations";
-
-type FormValues = z.infer<typeof zSearchAlert>;
+type FormValues = z.infer<typeof zSearchAlert>; // zod.gen, généré
 
 const form = useForm<FormValues>({
   resolver: zodResolver(zSearchAlert),
-  defaultValues: { channels: [], email: "" },
+  defaultValues: { channels: [], email: null },
 });
 
 const mutation = useMutation({
@@ -219,7 +225,7 @@ const mutation = useMutation({
     const result = await postSearchAlert({ body: values });
     const errors = handleSdkError(result);
     if (errors) {
-      // Les champs dans l'ordre de l'écran : le premier fautif prend le focus.
+      // Le premier champ fautif de l'écran prend le focus.
       const first = FIELD_ORDER.find((name) => name in errors);
       Object.entries(errors).forEach(([field, message]) =>
         form.setError(field as any, { message }, { shouldFocus: field === first }),
@@ -227,19 +233,37 @@ const mutation = useMutation({
       throw new Error("Validation failed");
     }
   },
+  onError: (error: Error) => {
+    if (error.message !== "Validation failed")
+      form.setError("root", { message: sdkErrorMessage(error) });
+  },
 });
 
-<Controller
-  name="channels"
-  control={form.control}
-  render={({ field, fieldState }) => (
-    <Field data-invalid={fieldState.invalid}>
-      <FieldLabel htmlFor={field.name}>Canaux</FieldLabel>
-      <Input id={field.name} aria-invalid={fieldState.invalid} {...field} />
-      {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-    </Field>
-  )}
-/>;`,
+<form onSubmit={form.handleSubmit((values) => mutation.mutate(values))}>
+  <Controller
+    name="channels"
+    control={form.control}
+    render={({ field, fieldState }) => (
+      <Field data-invalid={fieldState.invalid}>
+        <FieldLabel htmlFor={field.name}>
+          Canaux <span aria-hidden="true">*</span>
+        </FieldLabel>
+        <Select multiple items={CHANNELS} value={field.value} onValueChange={field.onChange}>
+          <SelectTrigger ref={field.ref} id={field.name} aria-required
+            aria-invalid={fieldState.invalid} aria-describedby="channels-error">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>{/* un SelectItem par canal */}</SelectContent>
+        </Select>
+        {fieldState.invalid && <FieldError id="channels-error" errors={[fieldState.error]} />}
+      </Field>
+    )}
+  />
+  {/* focusableWhenDisabled : le bouton garde le focus pendant l'envoi. */}
+  <Button type="submit" disabled={mutation.isPending} focusableWhenDisabled>
+    Enregistrer
+  </Button>
+</form>`,
     },
     {
       id: "action-simple",
@@ -248,17 +272,20 @@ const mutation = useMutation({
       intent:
         "Un seul champ, un toggle, un date picker : RHF est de trop. useMutation, le SDK, handleSdkError, un toast.",
       language: "tsx",
-      source: "reactony.md §4",
-      highlightedLines: [5, 7, 8],
+      source: "reactony.md §4, §3",
+      highlightedLines: [10, 13],
+      pitfall:
+        "sdkErrorMessage ne montre que le message d'une UserFacingError, et un texte générique pour tout le reste. Lever un simple Error ici, c'est annoncer une panne à la place de la raison que le serveur a donnée.",
       code: `import { toast } from "sonner";
 
-import { handleSdkError, sdkErrorMessage } from "@/lib/parseViolations";
+import { postFieldUpdate } from "@/lib/api";
+import { handleSdkError, sdkErrorMessage, UserFacingError } from "@/lib/parseViolations";
 
 const mutation = useMutation({
   mutationFn: async (data: { id: string; value: string }) => {
     const result = await postFieldUpdate({ body: data });
     const errors = handleSdkError(result);
-    if (errors) throw new Error(Object.values(errors)[0]);
+    if (errors) throw new UserFacingError(Object.values(errors)[0]);
   },
   onSuccess: () => toast.success("Enregistré"),
   onError: (error: Error) => toast.error(sdkErrorMessage(error)),
@@ -271,16 +298,22 @@ const mutation = useMutation({
       intent:
         "Toute mutation qui change une donnée lue ailleurs invalide, dans son onSuccess, avec les mêmes queryOptions générées.",
       language: "tsx",
-      source: "reactony.md §4, Playbook 5",
-      highlightedLines: [6, 7],
-      code: `import { getSearchAlertListOptions } from "@/lib/api";
+      source: "reactony.md §2, §4, Playbook 5",
+      highlightedLines: [8, 10, 11],
+      pitfall:
+        "Le SDK rend l'erreur, il ne la lève pas. Avec mutationFn: deleteSearchAlert tout court, un 403 passe pour un succès : onSuccess part, et l'utilisateur ne voit rien.",
+      code: `import { deleteSearchAlert, getSearchAlertListOptions } from "@/lib/api";
 
 const queryClient = useQueryClient();
 
 const mutation = useMutation({
-  mutationFn: postSearchAlert,
+  mutationFn: async (id: number) => {
+    const result = await deleteSearchAlert({ path: { id } });
+    handleSdkError(result); // lève sur tout ce qui n'est pas un 422
+  },
   onSuccess: () =>
     queryClient.invalidateQueries({ ...getSearchAlertListOptions({ query: filters }) }),
+  onError: (error: Error) => toast.error(sdkErrorMessage(error)),
 });`,
     },
     {
@@ -288,19 +321,19 @@ const mutation = useMutation({
       rank: "7",
       title: "Les tests dus",
       intent:
-        "Ce qu'une nouvelle route et un nouveau parcours doivent, par rendement décroissant.",
+        "Un fonctionnel PHPUnit par route /api/ non triviale, un unitaire sans mocks pour le Domain, Vitest et MSW pour les 422 d'un formulaire, un spec Playwright par nouveau parcours.",
       file: "tests/Functional/SearchAlertControllerTest.php",
       language: "php",
       source: "symfony-guidelines.md, Playbook 6, §13",
-      highlightedLines: [9, 14],
+      highlightedLines: [10, 13, 25, 26],
       pitfall:
-        "Le calcul d'argent (frais, paliers, tranches) part avec un test basé sur les propriétés, via Eris : les cas limites d'arrondi ne se trouvent pas à la main.",
+        "Un 422 affirmé sur son seul statut reste vert quand le payload est refusé pour une autre raison. On nomme le champ, et le refus a son jumeau accepté. Le calcul d'argent (frais, paliers, tranches) part, lui, avec un test basé sur les propriétés, via Eris.",
       code: `<?php
 
 public function testCreateSearchAlert(): void
 {
     $client = static::createClient();
-    $client->loginUser(UserFactory::createOne()->_real());
+    $client->loginUser(UserFactory::createOne());
 
     // Le contrat HTTP.
     $client->jsonRequest('POST', '/api/search-alerts', ['channels' => ['email']]);
@@ -310,10 +343,18 @@ public function testCreateSearchAlert(): void
     SearchAlertFactory::assert()->count(1);
 }
 
-// Fonctionnel PHPUnit pour toute nouvelle route /api/ non triviale.
-// Unitaire sans mocks pour le Domain pur, Foundry pour construire les entités.
-// Vitest + RTL + MSW pour les 422 d'un formulaire React.
-// Playwright pour chaque nouveau parcours utilisateur.`,
+public function testRefusesAnAlertWithoutChannel(): void
+{
+    $client = static::createClient();
+    $client->loginUser(UserFactory::createOne());
+
+    $client->jsonRequest('POST', '/api/search-alerts', ['channels' => []]);
+    self::assertResponseStatusCodeSame(422);
+
+    // Le champ refusé, pas seulement le statut.
+    $violations = json_decode($client->getResponse()->getContent(), true)['violations'];
+    self::assertContains('channels', array_column($violations, 'propertyPath'));
+}`,
     },
     {
       id: "dod",
@@ -322,9 +363,9 @@ public function testCreateSearchAlert(): void
       intent: "La feature est finie quand toutes ces lignes sont vertes.",
       language: "md",
       source: "symfony-guidelines.md, Definition of Done",
-      code: `- [ ] /quality passe : PHPStan niveau 9+, PHP-CS-Fixer, ESLint, Prettier, \`tsc --noEmit\`
-- [ ] \`make ci-local\` passe sur la branche fusionnée avec main
-- [ ] \`make types\` ne produit aucune dérive dans \`assets/lib/api/\`
+      code: `- [ ] /quality passe : PHPStan niveau 9+, PHP-CS-Fixer, oxlint, Knip, Prettier, \`tsc --noEmit\`, \`bin/check-mechanical\`
+- [ ] \`bin/ci-local\` passe sur la branche fusionnée avec main
+- [ ] \`pnpm types\` ne produit aucune dérive dans \`assets/lib/api/\`
 - [ ] \`doctrine:schema:validate --skip-sync\` OK
 - [ ] \`lint:container\` OK
 - [ ] Un test fonctionnel par nouvelle route /api/ non triviale
@@ -341,7 +382,7 @@ const patterns = {
   id: "patterns",
   label: "Patterns du moment",
   summary:
-    "Ce que Symfony 8.1 et PHP 8.5 ont apporté, et les patrons qui ne dépendent pas d'une feature en cours.",
+    "Ce que Symfony 8.1, 8.2 et PHP 8.5 ont apporté, et les patrons qui ne dépendent pas d'une feature en cours.",
   screens: [
     {
       id: "serialize",
@@ -351,7 +392,7 @@ const patterns = {
         "L'entrée avait son attribut, la sortie a le sien. Le contrôleur retourne le DTO, le tableau ou l'entité : plus de $this->json(...).",
       language: "php",
       source: "symfony-guidelines.md §3",
-      highlightedLines: [4],
+      highlightedLines: [5],
       pitfall:
         "Vérifié sur un cas réel : sortie identique à l'octet près, zéro dérive OpenAPI, SDK ou Zod. C'est le défaut pour les nouveaux endpoints /api/, l'existant migre à l'occasion.",
       code: `<?php
@@ -415,18 +456,21 @@ public function list(
         "Quand le formulaire édite quelques champs d'une grosse entité, le DTO est la liste de ce qui a le droit de bouger, et ObjectMapper fait le report.",
       file: "src/Dto/Profile/PartialProfileDto.php",
       language: "php",
-      source: "symfony-guidelines.md §4",
-      highlightedLines: [3, 5],
+      source: "symfony-guidelines.md §4, §18",
+      highlightedLines: [3, 8, 11],
+      pitfall:
+        "Ni constructeur, ni = null, ni readonly : ObjectMapper ne saute que les champs restés non initialisés. Avec = null, un formulaire qui n'envoie que la ville efface la bio.",
       code: `<?php
 
 #[Map(target: Profile::class)]
 final class PartialProfileDto
 {
+    // Pas de valeur par défaut : absent du JSON, le champ n'est pas reporté.
     #[Assert\\Length(max: 120)]
-    public ?string $bio = null;
+    public ?string $bio;
 
-    #[Assert\\NotBlank]
-    public string $city = '';
+    #[Assert\\Length(max: 80)]
+    public ?string $city;
 }
 
 // Dans le contrôleur : $this->objectMapper->map($dto, $profile);
@@ -437,24 +481,26 @@ final class PartialProfileDto
       rank: "SF 8.1",
       title: "L'upload de fichier",
       intent:
-        "Un DTO plat avec un ?UploadedFile et son Assert\\File, par MapRequestPayload. L'identifiant vit dans la route.",
+        "Un DTO plat avec un ?UploadedFile et sa contrainte, par MapRequestPayload. L'identifiant vit dans la route.",
       language: "php",
-      source: "symfony-guidelines.md §4, reactony.md §2",
-      highlightedLines: [6, 7],
+      source: "symfony-guidelines.md §4, §3, reactony.md §2",
+      highlightedLines: [7, 8, 11],
       pitfall:
-        "Côté frontend, garder file.size aligné sur maxSize : au-delà de upload_max_filesize, le SAPI PHP jette silencieusement, le résolveur rend un 422 vide et le toast reste muet.",
+        "Assert\\Image sans mimeTypes accepte tout image/*, SVG compris, et un SVG est un document XML qui peut référencer des fichiers. Côté frontend, garder file.size aligné sur maxSize : au-delà de upload_max_filesize, PHP jette le fichier en silence, le 422 revient vide et le toast reste muet.",
       code: `<?php
 
 final class ProjectImageDto
 {
     #[Assert\\NotNull]
-    #[Assert\\File(maxSize: '8M', mimeTypes: ['image/jpeg', 'image/png'])]
+    // Les formats d'une photo, nommés un par un.
+    #[Assert\\Image(maxSize: '8M', mimeTypes: ['image/jpeg', 'image/png', 'image/webp'])]
     public ?UploadedFile $image = null;
 }
 
-#[IsGranted('ROLE_USER')]
-#[Route('/api/projects/{id}/image', methods: ['POST'], format: 'json')]
-public function upload(string $id, #[MapRequestPayload] ProjectImageDto $dto): Response
+#[RateLimit('upload')]
+#[IsGranted('edit', subject: 'project')]
+#[Route('/api/projects/{id}/image', requirements: ['id' => Int4::ID], methods: ['POST'], format: 'json')]
+public function upload(Project $project, #[MapRequestPayload] ProjectImageDto $dto): Response
 {
     // Le SDK généré gère le multipart via formDataBodySerializer : rien à assembler à la main.
 }`,
@@ -469,7 +515,7 @@ public function upload(string $id, #[MapRequestPayload] ProjectImageDto $dto): R
       source: "symfony-guidelines.md §3",
       highlightedLines: [2, 3],
       pitfall:
-        "Un is_granted('ROLE_X') brut sur un bouton est la fuite récurrente : le rôle voit la page, clique, et prend un 403 qui remonte dans Sentry comme un bug.",
+        "Un is_granted('ROLE_X') brut sur un tel bouton est la fuite récurrente : le rôle voit la page, clique, et prend un 403 qui remonte dans Sentry comme un bug. Il reste juste quand le rôle est toute la règle : un bouton d'admin sur une page d'admin n'a pas besoin de voter.",
       code: `{# la page est ouverte à plusieurs rôles, les boutons ne le sont pas #}
 {% if is_granted('edit', structure) %}...{% endif %}
 {% if is_granted('show_groups', structure) %}...{% endif %}`,
@@ -491,6 +537,41 @@ SearchAlertFactory::createMany(3, ['channels' => ['sms']]);
 
 // DAMA Doctrine Test Bundle enveloppe chaque test dans une transaction
 // et la rejette à la fin : pas de nettoyage à écrire, pas de fuite entre tests.`,
+    },
+    {
+      id: "limite-verrou",
+      rank: "SF 8.2",
+      title: "La limite et le verrou se posent en attributs",
+      intent:
+        "#[RateLimit] borne ce qui coûte ou s'essaie en rafale, #[Lock] empêche une action de tourner deux fois en même temps.",
+      language: "php",
+      source: "symfony-guidelines.md §6, §3",
+      highlightedLines: [4, 11, 15],
+      pitfall:
+        "Les deux passent avant #[IsGranted] : une requête que le voter refuse consomme quand même un jeton. Quand le voter cache la ressource par un 404, la clé du verrou est une Expression sur args, déclarée sous #[IsGranted].",
+      code: `<?php
+
+// Par membre et non par IP. La condition évite d'évaluer la clé sans utilisateur.
+#[RateLimit(
+    'payment',
+    key: new Expression('current_user().getUserIdentifier()'),
+    if: new Expression('is_authenticated()'),
+)]
+
+// Deux clics simultanés : le second répond 409, il ne paie pas une deuxième fois.
+#[Lock('order-{id}', ttl: 60)]
+
+#[IsGranted('pay', subject: 'order')]
+#[Route('/api/orders/{id}/payment', requirements: ['id' => Int4::ID], methods: ['POST'], format: 'json')]
+public function pay(Order $order, ?LockConflictedException $conflict = null): Response
+{
+    // L'argument nullable reçoit l'échec de l'attribut : l'action y répond avec ses mots.
+    if ($conflict) {
+        throw new UserFacingException(409, 'Ce paiement est déjà en cours.');
+    }
+
+    // ...
+}`,
     },
   ],
 };
@@ -529,7 +610,7 @@ const { data } = useQuery({ ...getSearchAlertListOptions({ query: filters }) });
         "Les 422 sont silencieusement perdus pour l'utilisateur : le formulaire ne bouge pas, aucun champ ne rougit, rien n'explique.",
       language: "tsx",
       source: "reactony.md §10, §3",
-      highlightedLines: [2, 3],
+      highlightedLines: [2, 5],
       code: `// Non.
 const mutation = useMutation({ mutationFn: postSearchAlert });
 
@@ -550,16 +631,22 @@ if (errors) {
       rank: "Twig",
       title: "Un nouveau contrôleur Stimulus",
       intent:
-        "Stimulus n'est que le pont de montage. Un contrôleur avec du state, un fetch, de la logique : c'est un îlot React.",
+        "Stimulus n'est que le pont de montage. Plus aucun contrôleur neuf, même sans état et de quelques lignes : toute interactivité est un îlot React.",
       language: "twig",
-      source: "reactony.md §6, §10",
-      highlightedLines: [1, 2, 3, 4],
+      source: "reactony.md §6, §10, principe 6",
+      highlightedLines: [9, 10],
       pitfall:
-        "Un formulaire ne se discute pas : simple ou non, en Symfony Form ou en HTML écrit à la main, il devient un îlot React. Deux exceptions seulement, l'authentification et les formulaires qu'un bundle construit lui-même, le CRUD d'EasyAdmin par exemple. La tolérance Stimulus ne vaut que pour un comportement DOM sans état, sous une trentaine de lignes, un copier-dans-le-presse-papier par exemple. Et réactiver Turbo Drive sans décision explicite remonte les îlots React et leur fait perdre leur état : le site est délibérément en data-turbo=\"false\".",
-      code: `{# Le montage, et rien d'autre. #}
-<div {{ react_component('SearchAlertForm', {
+        "Un formulaire ne se discute pas : simple ou non, en Symfony Form ou en HTML écrit à la main, il devient un îlot React. Deux exceptions seulement, l'authentification et les formulaires qu'un bundle construit lui-même, le CRUD d'EasyAdmin par exemple. Et réactiver Turbo Drive sans décision explicite remonte les îlots React et leur fait perdre leur état : le site est délibérément en data-turbo=\"false\".",
+      code: `{# Un îlot visible, avec son squelette. #}
+<div {{ react_component('search_alert/SearchAlertForm', {
     farm: farm|normalize('json', { groups: ['farm:read'] }),
-}) }}></div>`,
+}) }}>
+    <div class="h-96 animate-pulse rounded-md bg-muted"></div>
+</div>
+
+{# Un comportement qui n'affiche rien est un îlot aussi : son composant rend null. #}
+{# ilot-sans-hauteur: pousse un événement de mesure, ne rend rien #}
+<div {{ react_component('analytics/TrackVisit', { page: 'farm_show' }) }}></div>`,
     },
     {
       id: "focus-perdu",
@@ -569,24 +656,24 @@ if (errors) {
         "Démonter le bouton qui avait le focus le repose sur <body>, et un lecteur d'écran ne dit rien. Une alerte créée, une suggestion envoyée, un écran de remerciement : tous muets.",
       language: "tsx",
       source: "react-guidelines.md §6",
-      highlightedLines: [5, 6, 14],
+      highlightedLines: [5, 6, 15],
       pitfall:
         "L'autre moitié de la règle se mesure : une cible tactile fait au moins 24 × 24 pixels CSS (WCAG 2.2, critère 2.5.8, niveau AA). La règle target-size d'axe la mesure mais dort par défaut, on l'allume dans la vérification E2E.",
       code: `// Non : le bouton disparaît, le focus tombe sur <body>, rien n'est annoncé.
-{envoye ? <p>Merci !</p> : <Button onClick={envoyer}>Envoyer</Button>}
+{sent ? <p>Merci !</p> : <Button onClick={send}>Envoyer</Button>}
 
 // Oui : le titre de la confirmation prend le focus en arrivant.
-const titre = useRef<HTMLHeadingElement>(null);
-useEffect(() => { if (envoye) titre.current?.focus(); }, [envoye]);
+const heading = useRef<HTMLHeadingElement>(null);
+useEffect(() => { if (sent) heading.current?.focus(); }, [sent]);
 
-return envoye ? (
-  <h2 ref={titre} tabIndex={-1}>Merci, votre demande est partie.</h2>
+return sent ? (
+  <h2 ref={heading} tabIndex={-1}>Merci, votre demande est partie.</h2>
 ) : (
-  <Button onClick={envoyer}>Envoyer</Button>
+  <Button onClick={send}>Envoyer</Button>
 );
 
 // Ou bien, sans déplacer le focus : une région qui s'annonce toute seule.
-<div role="status">{envoye && "Merci, votre demande est partie."}</div>`,
+<div role="status">{sent && "Merci, votre demande est partie."}</div>`,
     },
     {
       id: "query-order",
@@ -598,16 +685,19 @@ return envoye ? (
       source: "symfony-guidelines.md §7",
       highlightedLines: [6],
       pitfall:
-        "KnpPaginator place son propre tri devant le vôtre : le tri par défaut se passe en option du paginateur, pas seulement dans le QueryBuilder.",
+        "KnpPaginator place son tri devant le vôtre. Quand l'ordre compte, une mise en avant par exemple, le repository porte tout l'ORDER BY et le contrôleur retire sort et direction de la requête.",
       code: `<?php
 
 return $this->createQueryBuilder('a')
     ->andWhere('a.active = true')
     // Sans cette ligne, l'ordre dépend du plan d'exécution.
-    ->orderBy('a.createdAt', 'DESC')
-    ->addOrderBy('a.id', 'DESC') // départage, pour rendre l'ordre total
+    ->orderBy('a.createdAt', \\SortDirection::Descending)
+    ->addOrderBy('a.id', \\SortDirection::Descending) // départage, pour rendre l'ordre total
     ->getQuery()
-    ->getResult();`,
+    ->getResult();
+
+// L'enum de PHP 8.6, par symfony/polyfill-php86 en attendant :
+// ORM 3.7 déprécie 'ASC' et 'DESC' dans orderBy() et #[ORM\\OrderBy].`,
     },
     {
       id: "204",
@@ -617,7 +707,7 @@ return $this->createQueryBuilder('a')
         "Un succès sans rien à retourner répond 204. Une seule convention, parce qu'un client qui lit le corps doit savoir s'il y en a un.",
       language: "php",
       source: "symfony-guidelines.md §3",
-      highlightedLines: [4, 10],
+      highlightedLines: [4, 14],
       pitfall:
         "Un projet a fini avec 17 routes en 200 et 29 en 204, les deux dans le même contrôleur. Le front finit alors par parser défensivement partout, et personne ne sait plus laquelle fait quoi.",
       code: `<?php
@@ -627,7 +717,7 @@ return $this->json(['ok' => true]);
 
 // Oui : rien à dire, donc pas de corps.
 #[IsGranted('edit', subject: 'searchAlert')]
-#[Route('/api/search-alerts/{id}', methods: ['DELETE'], format: 'json')]
+#[Route('/api/search-alerts/{id}', requirements: ['id' => Int4::ID], methods: ['DELETE'], format: 'json')]
 public function delete(SearchAlert $searchAlert): Response
 {
     $this->entityManager->remove($searchAlert);
@@ -672,11 +762,38 @@ final class RedactQueryStringSecretsProcessor
 // drain de logs de l'hébergeur, où une donnée personnelle n'a rien à faire.
 $this->logger->error('Synchronisation amont échouée', [
     'exception' => $e,
-    'searchAlertId' => $searchAlert->id,
+    'searchAlertId' => $searchAlert->getId(),
 ]);
 
 // Pour /gap-code : un client d'API qui passe un identifiant dans query est un
 // constat Haute tant que rien ne caviarde à la sortie.`,
+    },
+    {
+      id: "requirements",
+      rank: "Route",
+      title: "Un {id} sans requirements",
+      intent:
+        "Une URL forgée atteint alors PostgreSQL, qui refuse la valeur : une 500 journalisée comme un bug, là où il fallait un 404. Chaque paramètre de route déclare ce qu'il accepte.",
+      language: "php",
+      source: "symfony-guidelines.md §3, §18",
+      highlightedLines: [4, 7, 13],
+      pitfall:
+        "Des chiffres ne suffisent pas : Requirement::DIGITS laisse passer 99999999999, que PostgreSQL refuse pour une colonne int4. Même 500. bin/check-mechanical refuse donc DIGITS, '\\d+' et '[0-9]+' à la place de la constante du projet.",
+      code: `<?php
+
+// Non : /api/adverts/abc et /api/adverts/99999999999 répondent 500.
+#[Route('/api/adverts/{id}', methods: ['GET'], format: 'json')]
+
+// Oui : une URL impossible ne correspond à aucune route, donc 404.
+#[Route('/api/adverts/{id}', requirements: ['id' => Int4::ID], methods: ['GET'], format: 'json')]
+#[Route('/alertes/{token}', requirements: ['token' => Requirement::UUID])]
+
+// src/Domain/Support/Database/Int4.php, une fois par projet.
+final class Int4
+{
+    public const string ID = '[1-9]\\d{0,8}'; // neuf chiffres au plus, sous le plafond
+    public const int MAX = 2147483647; // pour un DTO : #[Assert\\Range(max: Int4::MAX)]
+}`,
     },
   ],
 };

@@ -17,7 +17,7 @@ const featureFullstack = {
       source: "next-guidelines.md, Playbook et §4",
       highlightedLines: [7, 8, 9],
       pitfall:
-        "params est une promesse : elle s'attend. Oublier generateStaticParams ne casse rien au build, ça bascule juste la route en rendu à la demande, sans le dire.",
+        "params est une promesse : elle s'attend. Sans generateStaticParams, la route passe en rendu à la demande sans le dire, sauf si le layout racine déclare ensureStatic = \"navigation\" : c'est alors le build qui échoue.",
       code: `import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -63,10 +63,10 @@ export default async function Page({
       file: "scripts/build-tools.mjs",
       language: "js",
       source: "next-guidelines.md §5",
-      highlightedLines: [27, 28, 29, 30],
+      highlightedLines: [30, 31, 32],
       pitfall:
         "Les logs de contrôle ne servent que si on les lit : un total croisé contre un agrégat de référence, pas un simple compte de lignes.",
-      code: `// Lancé par \`pnpm data\`. Écrit du TypeScript type dans lib/, jamais du JSON lu au runtime.
+      code: `// Lancé par \`pnpm data\`. Écrit du TypeScript typé dans lib/, jamais du JSON lu au runtime.
 import { writeFile } from "node:fs/promises";
 
 const SOURCE = "https://ourworldindata.org/grapher/co2.csv";
@@ -97,7 +97,7 @@ await writeFile(
 // Les logs de contrôle : le total croisé contre un agrégat connu, puis les volumes.
 const total = emissions.reduce((sum, e) => sum + e.value, 0);
 console.log("Total 2023 :", total.toFixed(1), "Gt (attendu ~37,4)");
-console.log(emissions.length, "lines,", new Set(emissions.map((e) => e.country)).size, "country");`,
+console.log(emissions.length, "lignes,", new Set(emissions.map((e) => e.country)).size, "pays");`,
     },
     {
       id: "fichier-genere",
@@ -129,7 +129,7 @@ export type Emission = (typeof EMISSIONS)[number];`,
       file: "components/simulator.tsx",
       language: "tsx",
       source: "next-guidelines.md, Playbook, react-guidelines.md §2",
-      highlightedLines: [1, 12],
+      highlightedLines: [1, 8],
       pitfall:
         "Pas de useMemo ni de useCallback : le compilateur les place. En écrire à la main n'est plus une optimisation, c'est du bruit qui devient no-op.",
       code: `"use client";
@@ -193,7 +193,7 @@ export function SimulatorTabs() {
       file: "app/actions.ts",
       language: "ts",
       source: "next-guidelines.md §6 bis",
-      highlightedLines: [9, 12, 17],
+      highlightedLines: [10, 14, 18],
       pitfall:
         "Être appelée depuis un formulaire qu'il fallait être connecté pour atteindre ne prouve rien : la route reste appelable avec n'importe quel payload.",
       code: `"use server";
@@ -227,13 +227,16 @@ export async function renameProject(input: unknown) {
       file: "next.config.ts",
       language: "ts",
       source: "next-guidelines.md §6 bis, §1",
-      highlightedLines: [7, 24],
+      highlightedLines: [6, 16, 27],
       pitfall:
-        "images.remotePatterns avec hostname: \"**\" laisse n'importe qui router ses images par l'optimiseur du site. On liste les hôtes réels.",
+        "images.remotePatterns avec hostname: \"**\" laisse n'importe qui router ses images par l'optimiseur du site. On liste les hôtes réels, avec le pathname le plus étroit, et le moins de largeurs possible : Vercel facture chacune.",
       code: `import type { NextConfig } from "next";
 
 const CSP = [
   "default-src 'self'",
+  // Une page statique n'a pas de nonce : sans 'unsafe-inline', l'hydratation est bloquée.
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https://images.ctfassets.net",
   "frame-ancestors 'none'",
 ].join("; ");
@@ -242,8 +245,12 @@ const nextConfig: NextConfig = {
   reactCompiler: true,
   images: {
     remotePatterns: [
-      { protocol: "https", hostname: "images.ctfassets.net" },
+      { protocol: "https", hostname: "images.ctfassets.net", pathname: "/<espace>/**" },
     ],
+    // Seulement les largeurs que les sizes du site demandent, en 2x.
+    deviceSizes: [640, 1080, 1920],
+    imageSizes: [128, 256],
+    minimumCacheTTL: 2678400, // 31 jours
   },
   headers: async () => [
     {
@@ -272,7 +279,7 @@ export default nextConfig;`,
       file: "app/opengraph-image.tsx",
       language: "tsx",
       source: "next-guidelines.md §4",
-      highlightedLines: [4, 5],
+      highlightedLines: [3, 22, 23],
       pitfall:
         "Elle ne rend que de la donnée cuite, jamais un paramètre de requête ni rien que le visiteur contrôle : dans le runtime Node, une entrée utilisateur qui atteignait le SVG était une exécution de code à distance avant Next 16.3.6.",
       code: `import { ImageResponse } from "next/og";
@@ -340,7 +347,7 @@ const patterns = {
       language: "ts",
       source: "next-guidelines.md, Patterns, react-guidelines.md §2",
       pitfall:
-        "Les règles de lint viennent de eslint-plugin-react-hooks >= 7. Le paquet eslint-plugin-react-compiler est gelé : ne pas l'installer.",
+        "Ce sont ses règles de lint qui disent quand il a renoncé à mémoïser un composant, et Biome ne les porte pas : oxlint tourne à côté, avec ces seules règles. Pas d'ESLint, et surtout pas eslint-plugin-react-compiler, un paquet gelé.",
       code: `import type { NextConfig } from "next";
 
 // La clé n'est plus sous expérimental depuis Next 16.
@@ -350,7 +357,11 @@ export default nextConfig;
 
 // package.json : "babel-plugin-react-compiler" en devDependency.
 // Next n'applique le plugin Babel qu'aux fichiers concernés, par une passe SWC :
-// le coût de build reste marginal.`,
+// le coût de build reste marginal.
+//
+// "lint": "biome check . && oxlint", et .oxlintrc.json n'allume que le compilateur :
+//   "plugins": ["react"], "categories": { "correctness": "off" },
+//   "rules": { "react/purity": "error", "react/refs": "error", ... }`,
     },
     {
       id: "use-effect-event",
@@ -390,9 +401,9 @@ export function Tracking({ url, theme }: { url: string; theme: string }) {
         "Le fichier middleware est déprécié et renommé. Même signature, même config, même emplacement racine.",
       file: "proxy.ts",
       language: "ts",
-      source: "next-guidelines.md, tableau des versions, docs Next 16.3",
+      source: "next-guidelines.md, tableau des versions, docs Next 16.5",
       pitfall:
-        "Le proxy est fait pour tourner séparément du rendu, parfois déployé sur le CDN : ne pas compter sur un module ou un global partagés avec l'application. Ce qui doit passer passe par les en-têtes, les cookies, un rewrite ou l'URL.",
+        "Le proxy est fait pour tourner séparément du rendu, parfois déployé sur le CDN : ne pas compter sur un module ou un global partagés avec l'application. Ce qui doit passer passe par les en-têtes, les cookies, un rewrite ou l'URL. Et il n'autorise rien à lui seul : avant 16.5.2, un paramètre de requête en double suffisait à contourner ses vérifications.",
       code: `import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
@@ -412,8 +423,8 @@ export const config = {
         "L'alternative à error.js, posable n'importe où dans l'arbre. retry() rejoue le rendu dans une Transition, l'état des Client Components hors de la frontière survit.",
       file: "app/error-boundary.tsx",
       language: "tsx",
-      source: "docs Next 16.3, next/error",
-      highlightedLines: [3, 12],
+      source: "docs Next 16.5, next/error",
+      highlightedLines: [7, 13, 20],
       pitfall:
         "redirect() et notFound() lancent des erreurs spéciales : catchError les laisse passer, une frontière React écrite à la main les avalerait.",
       code: `"use client";
@@ -421,10 +432,13 @@ export const config = {
 import { catchError, type ErrorInfo } from "next/error";
 
 function Fallback({ title }: { title: string }, { error, retry }: ErrorInfo) {
+  // error est unknown : n'importe quelle valeur peut être lancée.
+  const message = error instanceof Error ? error.message : String(error);
+
   return (
     <div>
       <h2>{title}</h2>
-      <p>{error.message}</p>
+      <p>{message}</p>
       <button type="button" onClick={() => retry()}>
         Réessayer
       </button>
@@ -470,7 +484,7 @@ export default catchError(Fallback);`,
         "Le bon élément se choisit par ce que fait l'affordance, pas par ce à quoi elle ressemble. asChild est un idiome Radix : il n'existe pas sur Base UI.",
       language: "tsx",
       source: "react-guidelines.md §3",
-      highlightedLines: [4, 7],
+      highlightedLines: [2, 5],
       pitfall:
         "Button render={<a />} semble marcher, mais Base UI réserve Button aux boutons : il avertit, et nativeButton={false}, qui fait taire l'avertissement, pose role=\"button\" sur le lien. Un lecteur d'écran annonce alors un bouton.",
       code: `// Action : un vrai bouton.
@@ -483,6 +497,38 @@ export default catchError(Fallback);`,
 <ToggleGroup value={filters} onValueChange={setFilters}>
   <Toggle value="next">Next</Toggle>
 </ToggleGroup>`,
+    },
+    {
+      id: "statique",
+      rank: "Next 16.4",
+      title: "Le site tenu statique par le build",
+      intent:
+        "create-next-app allume maintenant Cache Components : une page qui lit la requête se rend alors à la demande, sans prévenir. Une ligne dans le layout racine en fait une erreur de build.",
+      file: "app/layout.tsx",
+      language: "tsx",
+      source: "next-guidelines.md, Patterns, docs Next 16.5",
+      highlightedLines: [7],
+      pitfall:
+        "ensureStatic exige cacheComponents, sinon le build échoue. Et chaque route dynamique doit alors exporter generateStaticParams, avec au moins une valeur.",
+      code: `// next.config.ts
+const nextConfig: NextConfig = { cacheComponents: true, partialPrefetching: true };
+
+// app/layout.tsx
+import "./globals.css";
+
+export const ensureStatic = "navigation";
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="fr">
+      <body>{children}</body>
+    </html>
+  );
+}
+
+// Le jour où une page a vraiment besoin de la requête (cookies, searchParams),
+// la déclaration descend dans les layouts imbriqués qui restent statiques.
+// On ne la supprime pas.`,
     },
   ],
 };
@@ -518,7 +564,7 @@ const secret = process.env.STRIPE_SECRET_KEY;`,
       rank: "Données",
       title: "useEffect + fetch pour du contenu",
       intent:
-        "Ce qui pouvait être cuit au build ne se va pas chercher au runtime : c'est un écran vide, une requête de plus, et rien à indexer.",
+        "Ce qui pouvait être cuit au build ne va pas se chercher au runtime : c'est un écran vide, une requête de plus, et rien à indexer.",
       language: "tsx",
       source: "next-guidelines.md §5",
       highlightedLines: [2, 3, 4, 5, 6],
@@ -545,15 +591,15 @@ import { EMISSIONS } from "@/lib/emissions";
       language: "bash",
       source: "next-guidelines.md §2, react-guidelines.md §3",
       pitfall:
-        "Un composant du kit modifié en local se fait écraser au prochain add, et la correction ne profite a aucun autre projet.",
+        "Un composant du kit modifié en local se fait écraser au prochain add, et la correction ne profite à aucun autre projet.",
       code: `# Le manque se corrige dans le kit, puis se propage.
 /propagate-kit
 
-# Un composant spécifique au project vit à la racine de components/,
+# Un composant spécifique au projet vit à la racine de components/,
 # jamais dans components/ui/.
 components/
   ui/            # le kit, jamais édité ici
-  deck.tsx       # propre au project
+  deck.tsx       # propre au projet
   code-block.tsx`,
     },
     {

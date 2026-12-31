@@ -91,7 +91,7 @@ export default defineSchema({
       file: "convex/_generated/",
       language: "ts",
       source: "tanstack-start-guidelines.md §3, §1",
-      highlightedLines: [10, 11, 12, 18],
+      highlightedLines: [10, 11, 12, 21],
       pitfall:
         "Un api.tasks.listMine qui cesse de compiler après un renommage, ce n'est pas le générateur qui casse : c'est lui qui montre les appels devenus faux. C'est tout l'intérêt de commiter ce qu'il écrit.",
       code: `// Régénéré à chaque \`convex dev\`, commité, jamais édité :
@@ -107,11 +107,14 @@ import { api } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 
-// Côté serveur : les constructeurs connaissent déjà le modèle de données.
-export const list = query({ handler: (ctx) => ctx.db.query("tasks").collect() });
+// Côté serveur : ctx.db connaît déjà les tables, les index et les champs.
+export const listMine = query({ args: { status }, handler: async (ctx, args) => { /* étape 4 */ } });
+
+// Un document entier se nomme par sa table.
+type Task = Doc<"tasks">;
 
 // Côté client : arguments et valeur de retour sont typés de bout en bout.
-useSuspenseQuery(convexQuery(api.tasks.list, {}));`,
+useSuspenseQuery(convexQuery(api.tasks.listMine, { status: "all" }));`,
     },
     {
       id: "query-mutation",
@@ -170,7 +173,7 @@ export const markDone = mutation({
       file: "src/router.tsx",
       language: "ts",
       source: "tanstack-start-guidelines.md §3",
-      highlightedLines: [11],
+      highlightedLines: [11, 12, 17],
       code: `import { ConvexQueryClient } from "@convex-dev/react-query";
 import { QueryClient } from "@tanstack/react-query";
 import { ConvexReactClient } from "convex/react";
@@ -285,7 +288,7 @@ function NewTask() {
       file: "src/server/invoice.ts",
       language: "ts",
       source: "tanstack-start-guidelines.md, Patterns, §3 bis",
-      highlightedLines: [9, 14, 19],
+      highlightedLines: [8, 14, 19],
       pitfall:
         "Elle compile en route publique appelable avec n'importe quel payload. Garder la route qui rend l'interface ne garde rien : la vérification est dans la fonction.",
       code: `import { createMiddleware, createServerFn } from "@tanstack/react-start";
@@ -366,13 +369,13 @@ const patterns = {
       rank: "Compilateur",
       title: "Le compilateur, chemin natif sur Vite",
       intent:
-        "Le chemin Rust est environ dix fois plus rapide que le plugin Babel. Il demande oxc-transform-react en peer optionnelle, en 0.152 au moins depuis plugin-react 6.1.2.",
+        "Le chemin Rust est environ dix fois plus rapide que le plugin Babel. Il demande oxc-transform-react en peer optionnelle, en 0.152 au moins depuis plugin-react 6.1.2, et sous le plafond que la version installée déclare (0.165 pour la 6.4).",
       file: "vite.config.ts",
       language: "ts",
       source: "tanstack-start-guidelines.md, Patterns",
       highlightedLines: [5],
       pitfall:
-        "Le plugin marque encore ce chemin expérimental : le chemin Babel (reactCompilerPreset via @rolldown/plugin-babel) reste le repli stable.",
+        "Le plugin marque encore ce chemin expérimental. Le repli stable est le chemin Babel (reactCompilerPreset via @rolldown/plugin-babel), celui que pose l'option compiler du CLI TanStack.",
       code: `import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -387,8 +390,10 @@ export default defineConfig({
       intent:
         "Montrer une mutation atterrir avant la réponse du serveur. Pour une action réversible et non critique, pas pour une création qui peut échouer visiblement.",
       language: "tsx",
-      source: "react-guidelines.md §1",
-      highlightedLines: [4, 5, 6, 7],
+      source: "react-guidelines.md §1, doc React",
+      highlightedLines: [4, 15, 17],
+      pitfall:
+        "La mise à jour optimiste vit le temps d'une transition. Appelée hors de startTransition, React avertit et la valeur revient aussitôt en arrière. On attend donc la mutation dedans, avec mutateAsync.",
       code: `function TaskList({ tasks }: { tasks: Task[] }) {
   const toggle = useMutation({ mutationFn: useConvexMutation(api.tasks.markDone) });
 
@@ -402,11 +407,15 @@ export default defineConfig({
     <Toggle
       key={task._id}
       pressed={task.done}
-      onPressedChange={() => {
-        toggleOptimistic(task._id);
-        toggle.mutate({ id: task._id, done: !task.done });
-      }}
-    />
+      onPressedChange={() =>
+        startTransition(async () => {
+          toggleOptimistic(task._id);
+          await toggle.mutateAsync({ id: task._id, done: !task.done });
+        })
+      }
+    >
+      {task.title}
+    </Toggle>
   ));
 }`,
     },
@@ -440,7 +449,7 @@ export const Route = createFileRoute("/_authenticated")({
         "Query possède ce qui vient du serveur. Zustand est pour l'état client vraiment global, jamais comme cache.",
       language: "ts",
       source: "tanstack-start-guidelines.md §2",
-      highlightedLines: [2, 6],
+      highlightedLines: [2, 5],
       code: `// Non : Zustand ne sait pas invalider, ni revalider, ni dédupliquer.
 const useStore = create((set) => ({ tasks: [], setTasks: (t) => set({ tasks: t }) }));
 
@@ -457,21 +466,21 @@ const { data } = useSuspenseQuery(convexQuery(api.tasks.listMine, { status: "all
         "TanStack Table v9 rend une référence fraîche à chaque changement d'état : une table inline, ou un enfant qui reçoit table, se re-rend comme il faut. Le danger restant est plus étroit.",
       language: "tsx",
       source: "react-guidelines.md §2",
-      highlightedLines: [3, 10],
+      highlightedLines: [4, 8, 11],
       pitfall:
         "v8 (useReactTable) est l'ancien monde : le compilateur saute le composant qui appelle le hook, et le contournement était de passer getHeaderGroups() et getRowModel().rows plutôt que l'instance. On migre plutôt que de contourner. Et on n'enveloppe pas chaque cellule dans Subscribe par précaution.",
-      code: `// Non : la cellule ne reçoit qu'un row stable, et lit l'état par une de ses
-// méthodes. Le compilateur ne voit pas cette lecture et ne la mémoise pas.
-function Cellule({ row }: { row: Row<Task> }) {
+      code: `// Non : row ne change jamais de référence, et la sélection se lit par une méthode.
+// Le compilateur ne voit pas cette lecture : la cellule ne se re-rend plus.
+function Cell({ row }: { row: Row<Task> }) {
   return <td>{row.getIsSelected() ? "sélectionnée" : ""}</td>;
 }
 
 // Oui : la valeur lue arrive en prop, donc elle change quand l'état change.
-<Cellule row={row} selectionnee={row.getIsSelected()} />
+<Cell row={row} isSelected={row.getIsSelected()} />
 
-// Ou bien Subscribe à l'intérieur du composant, pour la lire sans la remonter.
-<Subscribe selector={() => row.getIsSelected()}>
-  {(selectionnee) => <td>{selectionnee ? "sélectionnée" : ""}</td>}
+// Ou bien Subscribe à l'intérieur du composant, branché sur l'atome de la sélection.
+<Subscribe source={table.atoms.rowSelection} selector={(selection) => selection[row.id]}>
+  {(isSelected) => <td>{isSelected ? "sélectionnée" : ""}</td>}
 </Subscribe>`,
     },
   ],
@@ -531,6 +540,30 @@ return { _id, title, done };
 
 // Et ce qui n'est pas destiné au client : internalQuery / internalMutation,
 // les seules que le client ne peut pas appeler.`,
+    },
+    {
+      id: "csrf",
+      rank: "Sécurité",
+      title: "Créer src/start.ts coupe la protection CSRF",
+      intent:
+        "Start protège les fonctions serveur contre le CSRF tant que l'application n'a pas de src/start.ts. Dès que le fichier existe, et Clerk 1.7 l'exige, la protection disparaît : on la remet, en premier.",
+      file: "src/start.ts",
+      language: "ts",
+      source: "tanstack-start-guidelines.md §3 bis",
+      highlightedLines: [5, 10],
+      pitfall:
+        "Rien ne casse et aucun test ne rougit. Le seul signe est un avertissement dans la console du serveur de développement, muet en production.",
+      code: `import { clerkMiddleware } from "@clerk/tanstack-react-start/server";
+import { createCsrfMiddleware, createStart } from "@tanstack/react-start";
+
+// Seulement les fonctions serveur : une page se demande d'un autre site.
+const csrf = createCsrfMiddleware({
+  filter: (ctx) => ctx.handlerType === "serverFn",
+});
+
+export const startInstance = createStart(() => ({
+  requestMiddleware: [csrf, clerkMiddleware()],
+}));`,
     },
   ],
 };
