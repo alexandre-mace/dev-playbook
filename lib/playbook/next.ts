@@ -371,7 +371,7 @@ export default nextConfig;
         "Sortir d'un Effect la logique qui lit des props ou du state sans les déclarer en dépendances. Stable depuis 19.2.",
       language: "tsx",
       source: "next-guidelines.md, Patterns, react-guidelines.md §1",
-      highlightedLines: [6, 12],
+      highlightedLines: [7, 13],
       pitfall:
         "Jamais dans le tableau de dépendances, et jamais appelé hors de l'Effect qui le possède.",
       code: `"use client";
