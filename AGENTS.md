@@ -10,9 +10,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # dev-playbook
 
-Comment se fait une feature full-stack, aujourd'hui, dans chacune des trois piles de
-[dev-standards](https://github.com/alexandre-mace/dev-standards). Trois onglets de pile,
-trois pistes par pile, et un deck d'écrans de code qui se parcourt aux flèches.
+Comment se fait une feature, aujourd'hui, dans chacune des quatre piles de
+[dev-standards](https://github.com/alexandre-mace/dev-standards). Quatre onglets de pile,
+trois pistes par pile web, une seule pour Swift, et un deck d'écrans de code qui se
+parcourt aux flèches. Le Swift montré se compile : un écran modifié se reconstruit
+d'abord, à partir de `macos-menu-bar/template/`.
 
 ## Commandes
 

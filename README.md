@@ -1,11 +1,12 @@
 # Dev Playbook
 
-Comment se fait une feature full-stack, aujourd'hui, dans chacune des trois piles de
+Comment se fait une feature, aujourd'hui, dans chacune des quatre piles de
 [dev-standards](https://github.com/alexandre-mace/dev-standards).
 
-Trois onglets de pile, Symfony + îlots React, Next.js statique, TanStack Start. Trois
-pistes par pile : la séquence complète d'une feature, les patterns du moment, et les
-pièges. Chaque écran porte un bloc de code, ce que l'étape décide, le détail qui coûte
+Quatre onglets de pile : Symfony + îlots React, Next.js statique, TanStack Start, et Swift
+pour les petites apps de la barre des menus du Mac. Les trois piles web ont trois pistes,
+la séquence complète d'une feature, les patterns du moment et les pièges. Swift n'en a
+qu'une, du dossier vide à l'outil branché dans l'app qui regroupe les autres. Chaque écran porte un bloc de code, ce que l'étape décide, le détail qui coûte
 une heure, et la section de dev-standards qui fait autorité.
 
 Le deck se parcourt aux flèches ← et →, `Home` et `End` pour les extrémités. L'URL retient

@@ -571,7 +571,7 @@ export const startInstance = createStart(() => ({
 export const TANSTACK_START: Stack = {
   id: "tanstack-start",
   label: "TanStack Start, applications",
-  shortLabel: "TanStack Start",
+  shortLabel: "TanStack",
   thesis:
     "L'écran est généré par ce que fait l'utilisateur. Routage typé, search params typés, Convex derrière.",
   guideline: "tanstack-start/tanstack-start-guidelines.md",

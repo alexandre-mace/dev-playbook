@@ -26,6 +26,14 @@ function readAnchor(stacks: HighlightedStack[]) {
   };
 }
 
+/** Une pile n'a pas forcément la piste demandée : on retombe alors sur sa première. */
+function resolveTrack(stack: HighlightedStack, trackId: string) {
+  return (
+    stack.tracks.find((candidate) => candidate.id === trackId) ??
+    stack.tracks[0]
+  );
+}
+
 export function Playbook({ stacks }: { stacks: HighlightedStack[] }) {
   const [stackId, setStackId] = useState(stacks[0].id);
   const [trackId, setTrackId] = useState(stacks[0].tracks[0].id);
@@ -48,9 +56,7 @@ export function Playbook({ stacks }: { stacks: HighlightedStack[] }) {
 
   const stack =
     stacks.find((candidate) => candidate.id === stackId) ?? stacks[0];
-  const track =
-    stack.tracks.find((candidate) => candidate.id === trackId) ??
-    stack.tracks[0];
+  const track = resolveTrack(stack, trackId);
   const trackKey = `${stack.id}/${track.id}`;
 
   /** L'ancre suit tout ce qui change : la pile, la piste, l'écran. */
@@ -66,7 +72,8 @@ export function Playbook({ stacks }: { stacks: HighlightedStack[] }) {
   function changeStack(value: string) {
     setFocusOnMount(true);
     setStackId(value);
-    const targetKey = `${value}/${trackId}`;
+    const target = stacks.find((candidate) => candidate.id === value) ?? stack;
+    const targetKey = `${target.id}/${resolveTrack(target, trackId).id}`;
     writeAnchor(targetKey, positions.current[targetKey] ?? 0);
   }
 
@@ -82,9 +89,15 @@ export function Playbook({ stacks }: { stacks: HighlightedStack[] }) {
       value={stackId}
       onValueChange={(value) => changeStack(value as string)}
     >
-      <TabsList className="max-w-full overflow-x-auto">
+      {/* justify-start : centrée, une rangée qui déborde perd sa gauche, que le
+          défilement ne peut pas atteindre. */}
+      <TabsList className="max-w-full justify-start overflow-x-auto">
         {stacks.map((candidate) => (
-          <TabsTrigger key={candidate.id} value={candidate.id} className="px-3">
+          <TabsTrigger
+            key={candidate.id}
+            value={candidate.id}
+            className="px-2 sm:px-3"
+          >
             <span className="hidden sm:inline">{candidate.label}</span>
             <span className="sm:hidden">{candidate.shortLabel}</span>
           </TabsTrigger>
@@ -109,11 +122,11 @@ export function Playbook({ stacks }: { stacks: HighlightedStack[] }) {
           </p>
 
           <Tabs
-            value={trackId}
+            value={resolveTrack(candidate, trackId).id}
             onValueChange={(value) => changeTrack(value as string)}
             className="mt-4"
           >
-            <TabsList className="max-w-full overflow-x-auto">
+            <TabsList className="max-w-full justify-start overflow-x-auto">
               {candidate.tracks.map((candidateTrack) => (
                 <TabsTrigger
                   key={candidateTrack.id}
@@ -137,15 +150,16 @@ export function Playbook({ stacks }: { stacks: HighlightedStack[] }) {
                 {/* Base UI garde un panneau monté après sa première activation.
                     Sans cette garde, chaque piste deja vue laisserait un deck vivant
                     derriere elle, qui écouterait les flèches et écrirait l'ancre. */}
-                {candidate.id === stackId && candidateTrack.id === trackId && (
-                  <Deck
-                    key={`${trackKey}-${revision}`}
-                    focusOnMount={focusOnMount}
-                    screens={candidateTrack.screens}
-                    start={positions.current[trackKey] ?? 0}
-                    onPosition={recordPosition}
-                  />
-                )}
+                {candidate.id === stack.id &&
+                  candidateTrack.id === track.id && (
+                    <Deck
+                      key={`${trackKey}-${revision}`}
+                      focusOnMount={focusOnMount}
+                      screens={candidateTrack.screens}
+                      start={positions.current[trackKey] ?? 0}
+                      onPosition={recordPosition}
+                    />
+                  )}
               </TabsContent>
             ))}
           </Tabs>

@@ -200,7 +200,7 @@ function Card({
           <h3 className="text-lg font-semibold tracking-tight text-balance">
             {screen.title}
           </h3>
-          <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
+          <span className="ml-auto font-mono text-xs text-muted-foreground">
             {screen.source}
           </span>
         </div>

@@ -32,7 +32,7 @@ export default function Image() {
         </div>
       </div>
       <div style={{ display: "flex", fontSize: 24, color: MUTED }}>
-        Symfony + React, Next.js, TanStack Start
+        Symfony + React, Next.js, TanStack Start, Swift
       </div>
     </div>,
     size,

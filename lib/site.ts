@@ -2,7 +2,7 @@
 export const TITLE = "Dev Playbook";
 
 export const DESCRIPTION =
-  "Les guidelines de dev-standards, montrées en code, pour les trois stacks.";
+  "Les guidelines de dev-standards, montrées en code, pour les quatre stacks.";
 
 export const DOMAIN = "https://dev-playbook.alexandremace.fr";
 

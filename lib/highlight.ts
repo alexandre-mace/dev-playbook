@@ -16,6 +16,7 @@ const LANGUAGES = [
   "makefile",
   "md",
   "php",
+  "swift",
   "ts",
   "tsx",
   "twig",
